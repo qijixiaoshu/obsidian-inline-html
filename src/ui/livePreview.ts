@@ -92,6 +92,8 @@ export function createLivePreview(
   });
 
   // 渲染效果画布宿主（采用 Shadow DOM 隔离 Obsidian 自身主题对 section/p/span 的样式干扰）
+  const ownerDoc = container.ownerDocument ?? document;
+  const ownerWin = ownerDoc.defaultView ?? window;
   const renderViewport = container.createDiv({
     cls: 'inline-html-render-viewport',
   });
@@ -99,9 +101,17 @@ export function createLivePreview(
   const shadowRoot = shadowHost.attachShadow
     ? shadowHost.attachShadow({ mode: 'open' })
     : null;
-  if (shadowRoot && typeof CSSStyleSheet !== 'undefined') {
-    const previewSheet = new CSSStyleSheet();
-    previewSheet.replaceSync(`
+  let adoptedPreviewSheet = false;
+  if (shadowRoot) {
+    try {
+      const SheetCtor = ownerWin.CSSStyleSheet;
+      if (
+        typeof SheetCtor === 'function' &&
+        'adoptedStyleSheets' in shadowRoot
+      ) {
+        const previewSheet = new SheetCtor();
+        if (typeof previewSheet.replaceSync === 'function') {
+          previewSheet.replaceSync(`
 ${PREVIEW_SHELL_STYLESHEET}
 .inline-html-preview-shell {
   margin: 0 auto;
@@ -110,7 +120,13 @@ ${PREVIEW_SHELL_STYLESHEET}
   min-height: 60px;
 }
 `);
-    shadowRoot.adoptedStyleSheets = [previewSheet];
+          shadowRoot.adoptedStyleSheets = [previewSheet];
+          adoptedPreviewSheet = true;
+        }
+      }
+    } catch {
+      adoptedPreviewSheet = false;
+    }
   }
 
   // HTML 源码预览面板
@@ -123,50 +139,72 @@ ${PREVIEW_SHELL_STYLESHEET}
   const codeEl = codePre.createEl('code');
 
   const doRender = (): void => {
-    const sampleMd = ELEMENT_PREVIEW_SAMPLES[currentElement];
-    const result = convertMarkdownToInlineHtml(
-      sampleMd,
-      currentPreset,
-      '实时预览示例',
-    );
+    try {
+      const sampleMd = ELEMENT_PREVIEW_SAMPLES[currentElement];
+      const result = convertMarkdownToInlineHtml(
+        sampleMd,
+        currentPreset,
+        '实时预览示例',
+      );
 
-    // 1. 告警栏
-    if (result.warnings.undefinedVariables.length > 0) {
-      const listText = result.warnings.undefinedVariables
-        .map((v) => `{${v}}`)
-        .join('、');
-      warningBar.setText(`⚠️ 检测到未定义的样式变量：${listText}`);
+      // 1. 告警栏
+      if (result.warnings.undefinedVariables.length > 0) {
+        const listText = result.warnings.undefinedVariables
+          .map((v) => `{${v}}`)
+          .join('、');
+        warningBar.setText(`⚠️ 检测到未定义的样式变量：${listText}`);
+        warningBar.removeClass('is-hidden');
+      } else {
+        warningBar.addClass('is-hidden');
+      }
+
+      // 2. 检测是否全为注释/无可见标签
+      const strippedComments = result.sectionsHtml
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .trim();
+      const isCommentOnly =
+        result.sectionsHtml.trim().length > 0 && strippedComments.length === 0;
+      commentOnlyHint.toggleClass('is-hidden', !isCommentOnly);
+
+      // 3. 更新隔离预览视图
+      const ParserCtor = ownerWin.DOMParser ?? DOMParser;
+      const parsedDoc = new ParserCtor().parseFromString(
+        result.sectionsHtml,
+        'text/html',
+      );
+      const shellEl = shadowHost.createDiv({ cls: 'inline-html-preview-shell' });
+      shellEl.remove();
+      if (!adoptedPreviewSheet) {
+        shellEl.setCssProps({
+          'max-width': '677px',
+          margin: '0 auto',
+          padding: '20px 18px',
+          'background-color': '#ffffff',
+          'box-sizing': 'border-box',
+          'box-shadow': 'none',
+          'min-height': '60px',
+        });
+      }
+      for (const child of Array.from(parsedDoc.body.childNodes)) {
+        shellEl.appendChild(ownerDoc.importNode(child, true));
+      }
+      const targetRoot: ParentNode = shadowRoot ?? shadowHost;
+      if (typeof targetRoot.replaceChildren === 'function') {
+        targetRoot.replaceChildren(shellEl);
+      } else {
+        while (targetRoot.firstChild) {
+          targetRoot.removeChild(targetRoot.firstChild);
+        }
+        targetRoot.appendChild(shellEl);
+      }
+
+      // 4. 更新源码区（展开嵌套层级，使 section / p / span 结构清晰分明）
+      codeEl.setText(formatHtmlForSourcePreview(result.sectionsHtml));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      warningBar.setText(`⚠️ 实时预览渲染失败：${msg}`);
       warningBar.removeClass('is-hidden');
-    } else {
-      warningBar.addClass('is-hidden');
     }
-
-    // 2. 检测是否全为注释/无可见标签
-    const strippedComments = result.sectionsHtml
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .trim();
-    const isCommentOnly =
-      result.sectionsHtml.trim().length > 0 && strippedComments.length === 0;
-    commentOnlyHint.toggleClass('is-hidden', !isCommentOnly);
-
-    // 3. 更新隔离预览视图
-    const parsedDoc = new DOMParser().parseFromString(
-      result.sectionsHtml,
-      'text/html',
-    );
-    const shellEl = shadowHost.createDiv({ cls: 'inline-html-preview-shell' });
-    shellEl.remove();
-    for (const child of Array.from(parsedDoc.body.childNodes)) {
-      shellEl.appendChild(document.importNode(child, true));
-    }
-    if (shadowRoot) {
-      shadowRoot.replaceChildren(shellEl);
-    } else {
-      shadowHost.replaceChildren(shellEl);
-    }
-
-    // 4. 更新源码区（展开嵌套层级，使 section / p / span 结构清晰分明）
-    codeEl.setText(formatHtmlForSourcePreview(result.sectionsHtml));
   };
 
   toggleCodeBtn.addEventListener('click', () => {
