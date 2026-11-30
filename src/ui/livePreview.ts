@@ -97,21 +97,14 @@ export function createLivePreview(
   const renderViewport = container.createDiv({
     cls: 'inline-html-render-viewport',
   });
-  const shadowHost = renderViewport.createDiv({ cls: 'inline-html-shadow-host' });
-  const shadowRoot = shadowHost.attachShadow
-    ? shadowHost.attachShadow({ mode: 'open' })
-    : null;
-  let adoptedPreviewSheet = false;
-  if (shadowRoot) {
-    try {
-      const SheetCtor = ownerWin.CSSStyleSheet;
-      if (
-        typeof SheetCtor === 'function' &&
-        'adoptedStyleSheets' in shadowRoot
-      ) {
-        const previewSheet = new SheetCtor();
-        if (typeof previewSheet.replaceSync === 'function') {
-          previewSheet.replaceSync(`
+  let shadowHost = renderViewport.createDiv({ cls: 'inline-html-shadow-host' });
+  let shadowRoot: ShadowRoot | null = null;
+  try {
+    const SheetCtor = ownerWin.CSSStyleSheet;
+    if (typeof SheetCtor === 'function' && typeof shadowHost.attachShadow === 'function') {
+      const previewSheet = new SheetCtor();
+      if (typeof previewSheet.replaceSync === 'function') {
+        previewSheet.replaceSync(`
 ${PREVIEW_SHELL_STYLESHEET}
 .inline-html-preview-shell {
   margin: 0 auto;
@@ -120,13 +113,20 @@ ${PREVIEW_SHELL_STYLESHEET}
   min-height: 60px;
 }
 `);
-          shadowRoot.adoptedStyleSheets = [previewSheet];
-          adoptedPreviewSheet = true;
+        const attached = shadowHost.attachShadow({ mode: 'open' });
+        if ('adoptedStyleSheets' in attached) {
+          attached.adoptedStyleSheets = [previewSheet];
+          shadowRoot = attached;
+        } else {
+          renderViewport.empty();
+          shadowHost = renderViewport.createDiv({ cls: 'inline-html-shadow-host' });
         }
       }
-    } catch {
-      adoptedPreviewSheet = false;
     }
+  } catch {
+    renderViewport.empty();
+    shadowHost = renderViewport.createDiv({ cls: 'inline-html-shadow-host' });
+    shadowRoot = null;
   }
 
   // HTML 源码预览面板
@@ -174,17 +174,6 @@ ${PREVIEW_SHELL_STYLESHEET}
       );
       const shellEl = shadowHost.createDiv({ cls: 'inline-html-preview-shell' });
       shellEl.remove();
-      if (!adoptedPreviewSheet) {
-        shellEl.setCssProps({
-          'max-width': '677px',
-          margin: '0 auto',
-          padding: '20px 18px',
-          'background-color': '#ffffff',
-          'box-sizing': 'border-box',
-          'box-shadow': 'none',
-          'min-height': '60px',
-        });
-      }
       for (const child of Array.from(parsedDoc.body.childNodes)) {
         shellEl.appendChild(ownerDoc.importNode(child, true));
       }

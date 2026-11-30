@@ -568,6 +568,16 @@
   overflow: auto;
 }
 
+.inline-html-render-viewport .inline-html-preview-shell {
+  max-width: 677px;
+  margin: 0 auto;
+  padding: 20px 18px;
+  background-color: #ffffff;
+  box-sizing: border-box;
+  box-shadow: none;
+  min-height: 60px;
+}
+
 .inline-html-source-panel {
   margin-top: 12px;
 }
