@@ -3,7 +3,9 @@ import {
   ORDERED_STYLE_OPTIONS,
   formatOrderedNumber,
   getDefaultOrderedSuffix,
+  resolveListItemMarker,
 } from '../src/renderer/listMarkerFormatter';
+import { createDefaultPreset } from '../src/defaults/defaultPreset';
 
 describe('listMarkerFormatter (13 ordered styles & preview labels)', () => {
   it('ensures dropdown preview labels show ONLY first 3 items + ellipsis with no series names (TC-21)', () => {
@@ -90,5 +92,82 @@ describe('listMarkerFormatter (13 ordered styles & preview labels)', () => {
     expect(formatOrderedNumber('emoji-keycap', 9)).toBe('9️⃣');
     expect(formatOrderedNumber('emoji-keycap', 10)).toBe('🔟');
     expect(formatOrderedNumber('emoji-keycap', 11)).toBe('11');
+  });
+
+  it('cycles multilevel unordered and ordered symbols when depth exceeds defined levels', () => {
+    const preset = createDefaultPreset();
+    preset.elements.unorderedList.unorderedSymbol = {
+      prependSymbol: true,
+      mode: 'multilevel',
+      bulletSymbol: '•',
+      symbolColor: '#333333',
+      levels: [
+        { bulletSymbol: '•', color: '#111111' },
+        { bulletSymbol: '◦', color: '#222222' },
+        { bulletSymbol: '▪', color: '#333333' },
+      ],
+    };
+
+    const ulCfg = preset.elements.unorderedList;
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 0 })).toEqual({
+      markerText: '•',
+      prefixWithSpace: '• ',
+      rawColor: '#111111',
+    });
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 1 })).toEqual({
+      markerText: '◦',
+      prefixWithSpace: '◦ ',
+      rawColor: '#222222',
+    });
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 2 })).toEqual({
+      markerText: '▪',
+      prefixWithSpace: '▪ ',
+      rawColor: '#333333',
+    });
+    // 第 4、5、6 级循环复用 1、2、3 级
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 3 }).markerText).toBe('•');
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 4 }).markerText).toBe('◦');
+    expect(resolveListItemMarker('unorderedList', ulCfg, { depth: 5 }).markerText).toBe('▪');
+
+    preset.elements.orderedList.orderedSymbol = {
+      prependSymbol: true,
+      mode: 'multilevel',
+      orderedStyle: 'decimal',
+      orderedSuffix: '.',
+      symbolColor: '#333333',
+      levels: [
+        { orderedStyle: 'decimal', orderedSuffix: '.', color: '#333333' },
+        { orderedStyle: 'lower-latin', orderedSuffix: ')', color: '#1A73E8' },
+      ],
+    };
+    const olCfg = preset.elements.orderedList;
+    expect(
+      resolveListItemMarker('orderedList', olCfg, { depth: 0, orderIndex: 2 }),
+    ).toEqual({
+      markerText: '2.',
+      prefixWithSpace: '2. ',
+      rawColor: '#333333',
+    });
+    expect(
+      resolveListItemMarker('orderedList', olCfg, { depth: 1, orderIndex: 2 }),
+    ).toEqual({
+      markerText: 'b)',
+      prefixWithSpace: 'b) ',
+      rawColor: '#1A73E8',
+    });
+    expect(
+      resolveListItemMarker('orderedList', olCfg, { depth: 2, orderIndex: 3 }),
+    ).toEqual({
+      markerText: '3.',
+      prefixWithSpace: '3. ',
+      rawColor: '#333333',
+    });
+    expect(
+      resolveListItemMarker('orderedList', olCfg, { depth: 3, orderIndex: 3 }),
+    ).toEqual({
+      markerText: 'c)',
+      prefixWithSpace: 'c) ',
+      rawColor: '#1A73E8',
+    });
   });
 });

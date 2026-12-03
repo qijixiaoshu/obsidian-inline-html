@@ -234,6 +234,109 @@ export function formatOrderedNumber(
   }
 }
 
+export interface FormattedListMarker {
+  /** 不含尾部空格的列表符号本体（如 "•"、"1."、"☐"），无符号时为 "" */
+  markerText: string;
+  /** 包含尾部 1 个半角空格的完整前缀文本（如 "• "、"1. "、"☐ "），无符号时为 "" */
+  prefixWithSpace: string;
+  /** 原始配置的符号颜色模板（如 "#333333" 或 "{主色调}"，未设色或 taskList 时为 ""） */
+  rawColor: string;
+}
+
+const EMPTY_LIST_MARKER: FormattedListMarker = {
+  markerText: '',
+  prefixWithSpace: '',
+  rawColor: '',
+};
+
+/**
+ * 解析列表项对应的符号文本（支持统一符号与自定义多级符号循环复用）及配置的符号颜色
+ */
+export function resolveListItemMarker(
+  elementType: 'unorderedList' | 'orderedList' | 'taskList',
+  blockConfig: BlockStyleConfig,
+  listMeta?: ListItemMeta,
+): FormattedListMarker {
+  if (listMeta?.suppressSymbol) {
+    return EMPTY_LIST_MARKER;
+  }
+
+  const depth = Math.max(0, Math.floor(listMeta?.depth ?? 0));
+
+  if (elementType === 'unorderedList') {
+    const cfg = blockConfig.unorderedSymbol;
+    if (!cfg?.prependSymbol) return EMPTY_LIST_MARKER;
+
+    if (
+      cfg.mode === 'multilevel' &&
+      Array.isArray(cfg.levels) &&
+      cfg.levels.length > 0
+    ) {
+      const lv = cfg.levels[depth % cfg.levels.length];
+      const sym = lv.bulletSymbol ?? '';
+      if (!sym) return EMPTY_LIST_MARKER;
+      return {
+        markerText: sym,
+        prefixWithSpace: `${sym} `,
+        rawColor: (lv.color ?? '').trim(),
+      };
+    }
+
+    const sym = cfg.bulletSymbol ?? '';
+    if (!sym) return EMPTY_LIST_MARKER;
+    return {
+      markerText: sym,
+      prefixWithSpace: `${sym} `,
+      rawColor: (cfg.symbolColor ?? '').trim(),
+    };
+  }
+
+  if (elementType === 'orderedList') {
+    const cfg = blockConfig.orderedSymbol;
+    if (!cfg?.prependSymbol) return EMPTY_LIST_MARKER;
+
+    const orderIndex = listMeta?.orderIndex ?? 1;
+    if (
+      cfg.mode === 'multilevel' &&
+      Array.isArray(cfg.levels) &&
+      cfg.levels.length > 0
+    ) {
+      const lv = cfg.levels[depth % cfg.levels.length];
+      const numStr = formatOrderedNumber(lv.orderedStyle, orderIndex);
+      const combined = `${numStr}${lv.orderedSuffix ?? ''}`;
+      if (!combined) return EMPTY_LIST_MARKER;
+      return {
+        markerText: combined,
+        prefixWithSpace: `${combined} `,
+        rawColor: (lv.color ?? '').trim(),
+      };
+    }
+
+    const numStr = formatOrderedNumber(cfg.orderedStyle, orderIndex);
+    const combined = `${numStr}${cfg.orderedSuffix ?? ''}`;
+    if (!combined) return EMPTY_LIST_MARKER;
+    return {
+      markerText: combined,
+      prefixWithSpace: `${combined} `,
+      rawColor: (cfg.symbolColor ?? '').trim(),
+    };
+  }
+
+  if (elementType === 'taskList') {
+    const cfg = blockConfig.taskSymbol;
+    if (!cfg?.prependSymbol) return EMPTY_LIST_MARKER;
+    const sym = (listMeta?.checked ? cfg.checkedSymbol : cfg.uncheckedSymbol) ?? '';
+    if (!sym) return EMPTY_LIST_MARKER;
+    return {
+      markerText: sym,
+      prefixWithSpace: `${sym} `,
+      rawColor: '',
+    };
+  }
+
+  return EMPTY_LIST_MARKER;
+}
+
 /**
  * 为三类列表项计算最终需要拼接在 <p> 开头的前缀字符串（含尾部 1 个半角空格；未开启或为空时返回 ""）
  */
@@ -242,26 +345,5 @@ export function formatListItemPrefix(
   blockConfig: BlockStyleConfig,
   listMeta?: ListItemMeta,
 ): string {
-  if (elementType === 'unorderedList') {
-    const cfg = blockConfig.unorderedSymbol;
-    if (!cfg?.prependSymbol) return '';
-    return cfg.bulletSymbol.length > 0 ? `${cfg.bulletSymbol} ` : '';
-  }
-
-  if (elementType === 'orderedList') {
-    const cfg = blockConfig.orderedSymbol;
-    if (!cfg?.prependSymbol) return '';
-    const numStr = formatOrderedNumber(cfg.orderedStyle, listMeta?.orderIndex ?? 1);
-    const combined = `${numStr}${cfg.orderedSuffix ?? ''}`;
-    return combined.length > 0 ? `${combined} ` : '';
-  }
-
-  if (elementType === 'taskList') {
-    const cfg = blockConfig.taskSymbol;
-    if (!cfg?.prependSymbol) return '';
-    const sym = listMeta?.checked ? cfg.checkedSymbol : cfg.uncheckedSymbol;
-    return sym.length > 0 ? `${sym} ` : '';
-  }
-
-  return '';
+  return resolveListItemMarker(elementType, blockConfig, listMeta).prefixWithSpace;
 }

@@ -237,4 +237,131 @@ console.log("<tag>");
       marginY: 18,
     });
   });
+
+  it('applies unified listIndentPx across unordered, ordered, and task lists at every nesting depth', () => {
+    const preset = createDefaultPreset();
+    preset.listIndentPx = 20;
+    preset.elements.unorderedList.sectionStyle = 'margin: 0 0 6px 0;';
+    preset.elements.unorderedList.paragraphStyle = '';
+    preset.elements.orderedList.sectionStyle = 'margin: 0 0 6px 0;';
+    preset.elements.orderedList.paragraphStyle = '';
+    preset.elements.taskList.sectionStyle = 'margin: 0 0 6px 0;';
+    preset.elements.taskList.paragraphStyle = '';
+
+    const md = `- 一级无序
+  1. 二级有序
+     - [x] 三级任务
+        - 四级无序`;
+
+    const { sectionsHtml } = convertMarkdownToInlineHtml(md, preset);
+    expect(sectionsHtml).toContain(
+      '<section style="margin: 0 0 6px 0;">\n  <p>一级无序</p>\n</section>',
+    );
+    expect(sectionsHtml).toContain(
+      '<section style="margin: 0 0 6px 0; padding-left: 20px;">\n  <p>二级有序</p>\n</section>',
+    );
+    expect(sectionsHtml).toContain(
+      '<section style="margin: 0 0 6px 0; padding-left: 40px;">\n  <p>三级任务</p>\n</section>',
+    );
+    expect(sectionsHtml).toContain(
+      '<section style="margin: 0 0 6px 0; padding-left: 60px;">\n  <p>四级无序</p>\n</section>',
+    );
+  });
+
+  it('renders unified and multilevel colored list symbols (with cycling, variable resolution, and preset JSON roundtrip)', () => {
+    const preset = createDefaultPreset();
+    preset.listIndentPx = 18;
+    preset.elements.unorderedList.sectionStyle = '';
+    preset.elements.unorderedList.paragraphStyle = '';
+    preset.elements.unorderedList.unorderedSymbol = {
+      prependSymbol: true,
+      mode: 'multilevel',
+      bulletSymbol: '•',
+      symbolColor: '#333333',
+      levels: [
+        { bulletSymbol: '•', color: '#333333' },
+        { bulletSymbol: '◦', color: '{主色调}' },
+        { bulletSymbol: '▪', color: '#E65100' },
+      ],
+    };
+
+    const md = `- 一级
+  - 二级**加粗**
+    - 三级
+      - 四级循环一级
+        - 五级循环二级
+          - 六级循环三级`;
+
+    const res = convertMarkdownToInlineHtml(md, preset);
+    expect(res.warnings.undefinedVariables).toEqual([]);
+    expect(res.sectionsHtml).toContain(
+      '<section>\n  <p><span style="color: #333333;">•</span> 一级</p>\n</section>',
+    );
+    expect(res.sectionsHtml).toContain(
+      '<section style="padding-left: 18px;">\n  <p><span style="color: #1A73E8;">◦</span> 二级<span style="font-weight: 700; color: #111111;">加粗</span></p>\n</section>',
+    );
+    expect(res.sectionsHtml).toContain(
+      '<section style="padding-left: 36px;">\n  <p><span style="color: #E65100;">▪</span> 三级</p>\n</section>',
+    );
+    expect(res.sectionsHtml).toContain(
+      '<section style="padding-left: 54px;">\n  <p><span style="color: #333333;">•</span> 四级循环一级</p>\n</section>',
+    );
+    expect(res.sectionsHtml).toContain(
+      '<section style="padding-left: 72px;">\n  <p><span style="color: #1A73E8;">◦</span> 五级循环二级</p>\n</section>',
+    );
+    expect(res.sectionsHtml).toContain(
+      '<section style="padding-left: 90px;">\n  <p><span style="color: #E65100;">▪</span> 六级循环三级</p>\n</section>',
+    );
+
+    // JSON 导出再导入验证完整保留多级符号与多级间距
+    const json = serializePresetToJson(preset);
+    const roundtripped = parseAndValidatePresetJson(json, []);
+    expect(roundtripped.listIndentPx).toBe(18);
+    expect(roundtripped.elements.unorderedList.unorderedSymbol?.mode).toBe(
+      'multilevel',
+    );
+    expect(roundtripped.elements.unorderedList.unorderedSymbol?.levels).toEqual([
+      { bulletSymbol: '•', color: '#333333' },
+      { bulletSymbol: '◦', color: '{主色调}' },
+      { bulletSymbol: '▪', color: '#E65100' },
+    ]);
+
+    // 验证有序列表多级编号独立计数与符号设色告警
+    preset.elements.orderedList.sectionStyle = '';
+    preset.elements.orderedList.paragraphStyle = '';
+    preset.elements.orderedList.orderedSymbol = {
+      prependSymbol: true,
+      mode: 'multilevel',
+      orderedStyle: 'decimal',
+      orderedSuffix: '.',
+      symbolColor: '{未定义符号色}',
+      levels: [
+        { orderedStyle: 'decimal', orderedSuffix: '.', color: '#333333' },
+        { orderedStyle: 'lower-latin', orderedSuffix: '.', color: '{未定义符号色}' },
+      ],
+    };
+
+    const olMd = `1. 章一
+   1. 节一
+   2. 节二
+      1. 点一
+2. 章二`;
+    const olRes = convertMarkdownToInlineHtml(olMd, preset);
+    expect(olRes.warnings.undefinedVariables).toEqual(['未定义符号色']);
+    expect(olRes.sectionsHtml).toContain(
+      '<section>\n  <p><span style="color: #333333;">1.</span> 章一</p>\n</section>',
+    );
+    expect(olRes.sectionsHtml).toContain(
+      '<p><span style="color: {未定义符号色};">a.</span> 节一</p>',
+    );
+    expect(olRes.sectionsHtml).toContain(
+      '<p><span style="color: {未定义符号色};">b.</span> 节二</p>',
+    );
+    expect(olRes.sectionsHtml).toContain(
+      '<section style="padding-left: 36px;">\n  <p><span style="color: #333333;">1.</span> 点一</p>\n</section>',
+    );
+    expect(olRes.sectionsHtml).toContain(
+      '<section>\n  <p><span style="color: #333333;">2.</span> 章二</p>\n</section>',
+    );
+  });
 });

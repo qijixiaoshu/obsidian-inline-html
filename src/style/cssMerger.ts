@@ -142,6 +142,58 @@ export function resolveBlockStyleString(
   };
 }
 
+function addPxToCssLength(rawVal: string, addPx: number): string {
+  const trimmed = rawVal.trim();
+  const pxMatch = /^([0-9]+(?:\.[0-9]+)?)(?:px)?$/i.exec(trimmed);
+  if (pxMatch) {
+    const total = Math.round((Number(pxMatch[1]) + addPx) * 100) / 100;
+    return `${total}px`;
+  }
+  return `calc(${trimmed} + ${addPx}px)`;
+}
+
+/**
+ * 为嵌套子级列表在 <section> 内联样式上叠加左缩进 padding-left（一级列表 extraIndentPx=0 时不改动原样式）
+ */
+export function applyListIndentToSectionStyle(
+  sectionStyle: string,
+  extraIndentPx: number,
+): string {
+  if (!Number.isFinite(extraIndentPx) || extraIndentPx <= 0) {
+    return sectionStyle;
+  }
+
+  const roundedIndent = Math.round(extraIndentPx * 100) / 100;
+  const decls = parseCssDeclarations(sectionStyle);
+
+  if (decls.has('padding-left')) {
+    const prev = decls.get('padding-left')!;
+    decls.delete('padding-left');
+    decls.set('padding-left', addPxToCssLength(prev, roundedIndent));
+  } else if (decls.has('padding')) {
+    const parts = decls
+      .get('padding')!
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length > 0) {
+      const leftVal =
+        parts.length === 1
+          ? parts[0]
+          : parts.length <= 3
+            ? parts[1]
+            : parts[3];
+      decls.set('padding-left', addPxToCssLength(leftVal, roundedIndent));
+    } else {
+      decls.set('padding-left', `${roundedIndent}px`);
+    }
+  } else {
+    decls.set('padding-left', `${roundedIndent}px`);
+  }
+
+  return serializeCssDeclarations(decls);
+}
+
 /**
  * 按固定优先级（bold < italic < boldItalic < strikethrough < highlight）
  * 将多个叠加行内样式合并为单一 style 字符串，严禁嵌套多层 <span>。

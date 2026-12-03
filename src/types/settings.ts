@@ -113,20 +113,50 @@ export interface InlineStyleConfig {
   highlight: string;
 }
 
+export type ListSymbolMode = 'unified' | 'multilevel';
+
+export interface UnorderedSymbolLevelItem {
+  /** 该层级的无序列表符号，如 "•"、"◦"、"▪" */
+  bulletSymbol: string;
+  /** 该层级的符号颜色（支持 HEX 色值或 {变量名}，默认 "#333333"） */
+  color: string;
+}
+
+export interface OrderedSymbolLevelItem {
+  /** 该层级的有序编号样式 */
+  orderedStyle: OrderedListSymbolStyle;
+  /** 该层级的序号后缀（如 "."、"、" 或 ""） */
+  orderedSuffix: string;
+  /** 该层级的符号颜色（支持 HEX 色值或 {变量名}，默认 "#333333"） */
+  color: string;
+}
+
 export interface UnorderedListSymbolConfig {
   /** 是否补入无序列表符号，默认 false */
   prependSymbol: boolean;
-  /** 自定义符号，默认 "•" */
+  /** 符号模式：'unified'（统一符号）| 'multilevel'（自定义多级符号），默认 'unified' */
+  mode?: ListSymbolMode;
+  /** 统一符号模式下的自定义符号，默认 "•" */
   bulletSymbol: string;
+  /** 统一符号模式下的符号颜色（支持 HEX 色值或 {变量名}），默认 "#333333" */
+  symbolColor?: string;
+  /** 自定义多级符号模式下的各层级配置（至少包含第 1 层级，超出时循环复用） */
+  levels?: UnorderedSymbolLevelItem[];
 }
 
 export interface OrderedListSymbolConfig {
-  /** 是否补入有序列表序号，默认 false */
+  /** 是否补入有序列表符号，默认 false */
   prependSymbol: boolean;
-  /** 13 套有序编号样式枚举，默认 "decimal" */
+  /** 符号模式：'unified'（统一符号）| 'multilevel'（自定义多级符号），默认 'unified' */
+  mode?: ListSymbolMode;
+  /** 统一符号模式：13 套有序编号样式枚举，默认 "decimal" */
   orderedStyle: OrderedListSymbolStyle;
-  /** 序号后缀，切换样式时自动匹配默认后缀（如 "."、"、" 或 ""），支持用户修改 */
+  /** 统一符号模式：序号后缀，切换样式时自动匹配默认后缀（如 "."、"、" 或 ""），支持用户修改 */
   orderedSuffix: string;
+  /** 统一符号模式下的符号颜色（支持 HEX 色值或 {变量名}），默认 "#333333" */
+  symbolColor?: string;
+  /** 自定义多级符号模式下的各层级配置（至少包含第 1 层级，超出时循环复用） */
+  levels?: OrderedSymbolLevelItem[];
 }
 
 export interface TaskListSymbolConfig {
@@ -175,6 +205,8 @@ export interface BlockStyleConfig {
 export interface StylePreset {
   id: string;
   name: string;
+  /** 三类列表共用的多级列表左缩进间距（单位 px，一级 0px，每深一级累加该值，默认 24） */
+  listIndentPx?: number;
   /** 该预设独立的样式变量表 */
   variables: StyleVariable[];
   /** 12 类块级元素的样式映射表 */

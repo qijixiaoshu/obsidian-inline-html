@@ -5,20 +5,44 @@ import {
   type DividerStyleConfig,
   type InlineHtmlSettings,
   type InlineStyleConfig,
+  type ListSymbolMode,
   type OrderedListSymbolConfig,
   type OrderedListSymbolStyle,
+  type OrderedSymbolLevelItem,
   type PresetExportPayload,
   type StylePreset,
   type StyleVariable,
   type TaskListSymbolConfig,
   type UnorderedListSymbolConfig,
+  type UnorderedSymbolLevelItem,
 } from '../types/settings';
 import {
   ORDERED_STYLE_OPTIONS,
   getDefaultOrderedSuffix,
 } from '../renderer/listMarkerFormatter';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
+export const DEFAULT_LIST_INDENT_PX = 24;
+export const DEFAULT_LIST_SYMBOL_COLOR = '#333333';
+
+export const RECOMMENDED_UNORDERED_SYMBOLS: readonly string[] = ['•', '◦', '▪'];
+export const RECOMMENDED_ORDERED_STYLES: readonly OrderedListSymbolStyle[] = [
+  'decimal',
+  'lower-latin',
+  'lower-roman',
+];
+
+export function getRecommendedUnorderedSymbolForLevel(levelIndex: number): string {
+  const safeIdx = Math.max(0, Math.floor(levelIndex));
+  return RECOMMENDED_UNORDERED_SYMBOLS[safeIdx % RECOMMENDED_UNORDERED_SYMBOLS.length];
+}
+
+export function getRecommendedOrderedStyleForLevel(
+  levelIndex: number,
+): OrderedListSymbolStyle {
+  const safeIdx = Math.max(0, Math.floor(levelIndex));
+  return RECOMMENDED_ORDERED_STYLES[safeIdx % RECOMMENDED_ORDERED_STYLES.length];
+}
 
 const VALID_ORDERED_STYLES = new Set<OrderedListSymbolStyle>(
   ORDERED_STYLE_OPTIONS.map((o) => o.style),
@@ -71,15 +95,32 @@ export function createDefaultInlineStylesForBody(): InlineStyleConfig {
 export function createDefaultUnorderedSymbol(): UnorderedListSymbolConfig {
   return {
     prependSymbol: false,
+    mode: 'unified',
     bulletSymbol: '•',
+    symbolColor: DEFAULT_LIST_SYMBOL_COLOR,
+    levels: [
+      {
+        bulletSymbol: '•',
+        color: DEFAULT_LIST_SYMBOL_COLOR,
+      },
+    ],
   };
 }
 
 export function createDefaultOrderedSymbol(): OrderedListSymbolConfig {
   return {
     prependSymbol: false,
+    mode: 'unified',
     orderedStyle: 'decimal',
     orderedSuffix: '.',
+    symbolColor: DEFAULT_LIST_SYMBOL_COLOR,
+    levels: [
+      {
+        orderedStyle: 'decimal',
+        orderedSuffix: '.',
+        color: DEFAULT_LIST_SYMBOL_COLOR,
+      },
+    ],
   };
 }
 
@@ -113,6 +154,7 @@ export function createDefaultPreset(): StylePreset {
   return {
     id: 'preset-default',
     name: '默认预设',
+    listIndentPx: DEFAULT_LIST_INDENT_PX,
     variables: [
       { id: 'var-primary', name: '主色调', value: '#1A73E8' },
       { id: 'var-heading', name: '标题色', value: '#111111' },
@@ -299,9 +341,36 @@ export function normalizeBlockConfig(
         ? obj.unorderedSymbol
         : {}
     ) as Record<string, unknown>;
+    const mode: ListSymbolMode = u.mode === 'multilevel' ? 'multilevel' : 'unified';
+    const bulletSymbol = typeof u.bulletSymbol === 'string' ? u.bulletSymbol : '•';
+    const symbolColor =
+      typeof u.symbolColor === 'string' ? u.symbolColor : DEFAULT_LIST_SYMBOL_COLOR;
+    const rawLevels = Array.isArray(u.levels) ? u.levels : [];
+    const levels: UnorderedSymbolLevelItem[] = rawLevels
+      .filter((item) => item && typeof item === 'object')
+      .map((item, idx) => {
+        const lv = item as Record<string, unknown>;
+        return {
+          bulletSymbol:
+            typeof lv.bulletSymbol === 'string'
+              ? lv.bulletSymbol
+              : getRecommendedUnorderedSymbolForLevel(idx),
+          color:
+            typeof lv.color === 'string' ? lv.color : DEFAULT_LIST_SYMBOL_COLOR,
+        };
+      });
+    if (levels.length === 0) {
+      levels.push({
+        bulletSymbol,
+        color: symbolColor,
+      });
+    }
     normalized.unorderedSymbol = {
       prependSymbol: Boolean(u.prependSymbol),
-      bulletSymbol: typeof u.bulletSymbol === 'string' ? u.bulletSymbol : '•',
+      mode,
+      bulletSymbol,
+      symbolColor,
+      levels,
     };
   } else if (elementType === 'orderedList') {
     const o = (
@@ -309,17 +378,50 @@ export function normalizeBlockConfig(
         ? obj.orderedSymbol
         : {}
     ) as Record<string, unknown>;
+    const mode: ListSymbolMode = o.mode === 'multilevel' ? 'multilevel' : 'unified';
     const styleCandidate = o.orderedStyle as OrderedListSymbolStyle;
     const validStyle: OrderedListSymbolStyle = VALID_ORDERED_STYLES.has(styleCandidate)
       ? styleCandidate
       : 'decimal';
+    const orderedSuffix =
+      typeof o.orderedSuffix === 'string'
+        ? o.orderedSuffix
+        : getDefaultOrderedSuffix(validStyle);
+    const symbolColor =
+      typeof o.symbolColor === 'string' ? o.symbolColor : DEFAULT_LIST_SYMBOL_COLOR;
+    const rawLevels = Array.isArray(o.levels) ? o.levels : [];
+    const levels: OrderedSymbolLevelItem[] = rawLevels
+      .filter((item) => item && typeof item === 'object')
+      .map((item, idx) => {
+        const lv = item as Record<string, unknown>;
+        const lvStyleCand = lv.orderedStyle as OrderedListSymbolStyle;
+        const lvValidStyle: OrderedListSymbolStyle = VALID_ORDERED_STYLES.has(lvStyleCand)
+          ? lvStyleCand
+          : getRecommendedOrderedStyleForLevel(idx);
+        return {
+          orderedStyle: lvValidStyle,
+          orderedSuffix:
+            typeof lv.orderedSuffix === 'string'
+              ? lv.orderedSuffix
+              : getDefaultOrderedSuffix(lvValidStyle),
+          color:
+            typeof lv.color === 'string' ? lv.color : DEFAULT_LIST_SYMBOL_COLOR,
+        };
+      });
+    if (levels.length === 0) {
+      levels.push({
+        orderedStyle: validStyle,
+        orderedSuffix,
+        color: symbolColor,
+      });
+    }
     normalized.orderedSymbol = {
       prependSymbol: Boolean(o.prependSymbol),
+      mode,
       orderedStyle: validStyle,
-      orderedSuffix:
-        typeof o.orderedSuffix === 'string'
-          ? o.orderedSuffix
-          : getDefaultOrderedSuffix(validStyle),
+      orderedSuffix,
+      symbolColor,
+      levels,
     };
   } else if (elementType === 'taskList') {
     const t = (
@@ -393,9 +495,17 @@ export function normalizePreset(
       ? obj.id.trim()
       : generateUniqueId('preset');
 
+  const listIndentPx =
+    obj.listIndentPx === undefined ||
+    obj.listIndentPx === null ||
+    obj.listIndentPx === ''
+      ? DEFAULT_LIST_INDENT_PX
+      : clampNonNegativePx(obj.listIndentPx, DEFAULT_LIST_INDENT_PX, 200);
+
   return {
     id,
     name,
+    listIndentPx,
     variables: normalizeVariables(obj.variables),
     elements,
   };

@@ -332,6 +332,18 @@
 }
 
 /* 输出控制卡片 */
+.inline-html-list-indent-box {
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.inline-html-no-margin {
+  margin: 0;
+}
+
 .inline-html-output-control-box {
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
@@ -400,6 +412,80 @@
   padding: 8px 10px;
   background: var(--background-secondary);
   border-radius: 6px;
+}
+
+.inline-html-symbol-mode-row {
+  gap: 12px;
+}
+
+.inline-html-symbol-mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inline-html-symbol-color-row {
+  gap: 8px;
+}
+
+.inline-html-symbol-color-input {
+  width: 156px;
+  font-family: var(--font-monospace);
+  font-size: 12.5px;
+}
+
+.inline-html-symbol-levels-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inline-html-symbol-level-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.inline-html-symbol-level-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inline-html-level-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--interactive-accent);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 2px 7px;
+  flex-shrink: 0;
+}
+
+.inline-html-level-inline-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline-html-level-del-btn {
+  margin-left: auto;
+}
+
+.inline-html-symbol-levels-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .inline-html-form-row {

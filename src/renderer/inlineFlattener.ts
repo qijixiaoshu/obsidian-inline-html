@@ -45,7 +45,7 @@ type CoalescePiece =
 
 /**
  * 将展平后的 InlineRunNode 序列渲染为 <p> 内部的 HTML 字符串：
- * - 前缀符号（如 "• "、"1. "）直接作为无样式普通文本拼在最前，继承 <p> 样式，不套 <span>
+ * - 前缀符号未设色时直接作为无样式普通文本拼在最前，继承 <p> 样式，不套 <span>；设色时生成 <span style="color: ...;">符号</span> 空格
  * - 普通无格式文字直接裸放于 <p> 内，不套多余 <span>
  * - 格式化文字合并为单层 <span style="...">，相邻且最终 style 完全相同的片段自动归并为同一 <span>
  */
@@ -54,6 +54,7 @@ export function renderInlineRunsToHtml(
   inlineConfig: InlineStyleConfig,
   variables: readonly StyleVariable[],
   leadingPlainPrefix = '',
+  leadingMarkerStyle = '',
 ): RenderedInlineResult {
   const pieces: CoalescePiece[] = [];
   const undefinedSet = new Set<string>();
@@ -61,11 +62,27 @@ export function renderInlineRunsToHtml(
   let unadaptedInlineCount = 0;
 
   if (leadingPlainPrefix) {
-    pieces.push({
-      type: 'styled_text',
-      escapedText: escapeHtmlText(leadingPlainPrefix),
-      style: '',
-    });
+    if (leadingMarkerStyle && leadingPlainPrefix.endsWith(' ')) {
+      const markerBody = leadingPlainPrefix.slice(0, -1);
+      if (markerBody) {
+        pieces.push({
+          type: 'styled_text',
+          escapedText: escapeHtmlText(markerBody),
+          style: leadingMarkerStyle,
+        });
+      }
+      pieces.push({
+        type: 'styled_text',
+        escapedText: ' ',
+        style: '',
+      });
+    } else {
+      pieces.push({
+        type: 'styled_text',
+        escapedText: escapeHtmlText(leadingPlainPrefix),
+        style: leadingMarkerStyle,
+      });
+    }
   }
 
   for (const run of runs) {

@@ -1,17 +1,19 @@
-import type { StylePreset } from '../types/settings';
+import type { BlockElementType, StylePreset } from '../types/settings';
 import type { DocumentBlockNode, RenderWarnings } from '../types/ir';
 import {
+  DEFAULT_LIST_INDENT_PX,
   clampBlankLines,
   clampDividerHeight,
   clampNonNegativePx,
   createDefaultDividerStyle,
 } from '../defaults/defaultPreset';
 import {
+  applyListIndentToSectionStyle,
   resolveBlockStyleString,
   sanitizeCssValueForStyleAttr,
 } from '../style/cssMerger';
 import { resolveStyleVariables } from '../style/variableResolver';
-import { formatListItemPrefix } from './listMarkerFormatter';
+import { resolveListItemMarker } from './listMarkerFormatter';
 import {
   escapeHtmlCommentText,
   escapeHtmlText,
@@ -28,6 +30,16 @@ interface FormattedChunk {
   blankLinesBefore: number;
   blankLinesAfter: number;
   html: string;
+}
+
+function isListElementType(
+  elementType: BlockElementType,
+): elementType is 'unorderedList' | 'orderedList' | 'taskList' {
+  return (
+    elementType === 'unorderedList' ||
+    elementType === 'orderedList' ||
+    elementType === 'taskList'
+  );
 }
 
 /**
@@ -154,15 +166,17 @@ export function renderIrBlocksToHtml(
     const before = clampBlankLines(elemConfig.blankLinesBefore);
     const after = clampBlankLines(elemConfig.blankLinesAfter);
 
-    const listPrefix =
-      block.elementType === 'unorderedList' ||
-      block.elementType === 'orderedList' ||
-      block.elementType === 'taskList'
-        ? formatListItemPrefix(block.elementType, elemConfig, block.listMeta)
-        : '';
+    const isListElement = isListElementType(block.elementType);
+
+    const listMarker = isListElementType(block.elementType)
+      ? resolveListItemMarker(block.elementType, elemConfig, block.listMeta)
+      : { markerText: '', prefixWithSpace: '', rawColor: '' };
 
     if (elemConfig.exportAsComment) {
-      const plainBody = extractPlainTextFromRuns(block.runs, listPrefix);
+      const plainBody = extractPlainTextFromRuns(
+        block.runs,
+        listMarker.prefixWithSpace,
+      );
       const safeComment = escapeHtmlCommentText(plainBody);
       chunks.push({
         blankLinesBefore: before,
@@ -180,16 +194,47 @@ export function renderIrBlocksToHtml(
       elemConfig.paragraphStyle,
       preset.variables,
     );
+
+    let markerStyle = '';
+    const markerUndefinedVars: string[] = [];
+    if (listMarker.rawColor) {
+      const markerColorRes = resolveStyleVariables(
+        listMarker.rawColor,
+        preset.variables,
+      );
+      markerUndefinedVars.push(...markerColorRes.undefinedVars);
+      const safeMarkerColor = sanitizeCssValueForStyleAttr(markerColorRes.resolved);
+      if (safeMarkerColor) {
+        markerStyle = `color: ${safeMarkerColor};`;
+      }
+    }
+
+    let sectionStyleStr = secRes.style;
+    if (isListElement) {
+      const depth = Math.max(0, Math.floor(block.listMeta?.depth ?? 0));
+      const indentUnit = clampNonNegativePx(
+        preset.listIndentPx ?? DEFAULT_LIST_INDENT_PX,
+        DEFAULT_LIST_INDENT_PX,
+        200,
+      );
+      sectionStyleStr = applyListIndentToSectionStyle(
+        sectionStyleStr,
+        depth * indentUnit,
+      );
+    }
+
     const inlineRes = renderInlineRunsToHtml(
       block.runs,
       elemConfig.inlineStyles,
       preset.variables,
-      listPrefix,
+      listMarker.prefixWithSpace,
+      markerStyle,
     );
 
     const blockUndefinedSet = new Set<string>([
       ...secRes.undefinedVars,
       ...pRes.undefinedVars,
+      ...markerUndefinedVars,
       ...inlineRes.undefinedVars,
     ]);
     for (const v of blockUndefinedSet) {
@@ -203,7 +248,7 @@ export function renderIrBlocksToHtml(
       }
     }
 
-    const secAttr = secRes.style ? ` style="${secRes.style}"` : '';
+    const secAttr = sectionStyleStr ? ` style="${sectionStyleStr}"` : '';
     const pAttr = pRes.style ? ` style="${pRes.style}"` : '';
     const sectionTag = `<section${secAttr}>\n  <p${pAttr}>${inlineRes.innerHtml}</p>\n</section>`;
 

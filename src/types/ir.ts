@@ -37,6 +37,10 @@ export type InlineRunNode =
     };
 
 export interface ListItemMeta {
+  /** 列表嵌套层级深度（顶层一级列表为 0，二级嵌套为 1，三级嵌套为 2……） */
+  depth?: number;
+  /** 同一列表项内第 2 段及后续段落不重复补入列表符号 */
+  suppressSymbol?: boolean;
   /** orderedList 专属：当前项在列表中的编号（从 start 起算） */
   orderIndex?: number;
   /** taskList 专属：是否已完成 */

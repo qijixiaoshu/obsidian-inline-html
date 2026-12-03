@@ -6,8 +6,11 @@ import {
   type BlockElementType,
   type OrderedListSymbolStyle,
   type StylePreset,
+  type StyleVariable,
 } from '../types/settings';
 import {
+  DEFAULT_LIST_INDENT_PX,
+  DEFAULT_LIST_SYMBOL_COLOR,
   clampBlankLines,
   clampDividerHeight,
   clampNonNegativePx,
@@ -15,12 +18,18 @@ import {
   createDefaultOrderedSymbol,
   createDefaultTaskSymbol,
   createDefaultUnorderedSymbol,
+  getRecommendedOrderedStyleForLevel,
+  getRecommendedUnorderedSymbolForLevel,
 } from '../defaults/defaultPreset';
 import {
   ORDERED_STYLE_OPTIONS,
   getDefaultOrderedSuffix,
 } from '../renderer/listMarkerFormatter';
-import { isValidHexColor, toSixDigitHex } from '../style/variableResolver';
+import {
+  isValidHexColor,
+  resolveStyleVariables,
+  toSixDigitHex,
+} from '../style/variableResolver';
 
 interface ElementNavGroup {
   label: string;
@@ -39,6 +48,65 @@ export interface ElementEditorCallbacks {
   onSelectElement: (element: BlockElementType) => void;
   /** 字段编辑回调（触发未保存标记与 150ms 防抖预览刷新） */
   onMutatePreset: (immediate?: boolean) => void;
+}
+
+/**
+ * 渲染列表符号颜色配置行（同时支持手动输入 HEX / {变量名} 以及点击调色盘选色）
+ */
+function renderSymbolColorRow(
+  parent: HTMLElement,
+  initialColor: string,
+  variables: readonly StyleVariable[],
+  onChange: (nextColor: string) => void,
+): void {
+  const row = parent.createDiv({
+    cls: 'inline-html-form-row inline-html-symbol-color-row',
+  });
+  row.createSpan({ cls: 'inline-html-field-label', text: '符号颜色：' });
+
+  const colorInput = row.createEl('input', {
+    type: 'text',
+    cls: 'inline-html-symbol-color-input',
+    value: initialColor,
+    placeholder: '如 #333333 或 {主色调}',
+  });
+
+  const colorPicker = row.createEl('input', {
+    type: 'color',
+    cls: 'inline-html-color-picker',
+  });
+  colorPicker.title = '打开调色盘选择符号颜色';
+
+  const syncPickerFromValue = (rawVal: string): void => {
+    const trimmed = rawVal.trim();
+    if (isValidHexColor(trimmed)) {
+      colorPicker.value = toSixDigitHex(trimmed);
+      colorPicker.dataset.initialized = '1';
+      return;
+    }
+    const resolved = resolveStyleVariables(trimmed, variables).resolved.trim();
+    if (isValidHexColor(resolved)) {
+      colorPicker.value = toSixDigitHex(resolved);
+      colorPicker.dataset.initialized = '1';
+      return;
+    }
+    if (!colorPicker.dataset.initialized) {
+      colorPicker.value = toSixDigitHex(DEFAULT_LIST_SYMBOL_COLOR);
+      colorPicker.dataset.initialized = '1';
+    }
+  };
+  syncPickerFromValue(initialColor);
+
+  colorInput.addEventListener('input', () => {
+    syncPickerFromValue(colorInput.value);
+    onChange(colorInput.value);
+  });
+
+  colorPicker.addEventListener('input', () => {
+    const hex = colorPicker.value.toUpperCase();
+    colorInput.value = hex;
+    onChange(hex);
+  });
 }
 
 export function renderElementEditor(
@@ -113,6 +181,61 @@ export function renderElementEditor(
 
   const blockCfg = preset.elements[selectedElement];
   const bodyWrap = container.createDiv({ cls: 'inline-html-element-body' });
+
+  const isListSelected =
+    selectedElement === 'unorderedList' ||
+    selectedElement === 'orderedList' ||
+    selectedElement === 'taskList';
+
+  if (isListSelected) {
+    if (typeof preset.listIndentPx !== 'number') {
+      preset.listIndentPx = DEFAULT_LIST_INDENT_PX;
+    }
+    const listGlobalBox = bodyWrap.createDiv({
+      cls: 'inline-html-list-indent-box',
+    });
+    const indentMainRow = listGlobalBox.createDiv({
+      cls: 'inline-html-form-row',
+    });
+    indentMainRow.createSpan({
+      cls: 'inline-html-sub-title inline-html-no-margin',
+      text: '多级列表间距',
+    });
+    const indentFieldWrap = indentMainRow.createDiv({
+      cls: 'inline-html-inline-number-field',
+    });
+    const indentInput = indentFieldWrap.createEl('input', {
+      type: 'number',
+      cls: 'inline-html-number-input',
+      value: String(preset.listIndentPx),
+    });
+    indentInput.min = '0';
+    indentInput.max = '200';
+    indentInput.step = '1';
+    indentFieldWrap.createSpan({ cls: 'inline-html-unit-suffix', text: 'px' });
+    indentMainRow.createSpan({
+      cls: 'inline-html-hint-text',
+      text: '子级与父级列表间距，每深一级按此值累加（三类列表统一生效）',
+    });
+
+    indentInput.addEventListener('input', () => {
+      const raw = indentInput.value.trim();
+      preset.listIndentPx =
+        raw === ''
+          ? 0
+          : clampNonNegativePx(raw, DEFAULT_LIST_INDENT_PX, 200);
+      callbacks.onMutatePreset();
+    });
+    indentInput.addEventListener('change', () => {
+      const normalized = clampNonNegativePx(
+        indentInput.value.trim() === '' ? 0 : indentInput.value,
+        DEFAULT_LIST_INDENT_PX,
+        200,
+      );
+      preset.listIndentPx = normalized;
+      indentInput.value = String(normalized);
+    });
+  }
 
   const sectionHeading = bodyWrap.createDiv({ cls: 'inline-html-element-heading' });
   sectionHeading.createSpan({
@@ -201,6 +324,20 @@ export function renderElementEditor(
       blockCfg.unorderedSymbol = createDefaultUnorderedSymbol();
     }
     const uCfg = blockCfg.unorderedSymbol;
+    if (!uCfg.mode) {
+      uCfg.mode = 'unified';
+    }
+    if (typeof uCfg.symbolColor !== 'string') {
+      uCfg.symbolColor = DEFAULT_LIST_SYMBOL_COLOR;
+    }
+    if (!Array.isArray(uCfg.levels) || uCfg.levels.length === 0) {
+      uCfg.levels = [
+        {
+          bulletSymbol: uCfg.bulletSymbol || '•',
+          color: uCfg.symbolColor,
+        },
+      ];
+    }
 
     const listSymWrap = controlBox.createDiv({ cls: 'inline-html-list-symbol-box' });
     const toggleRow = listSymWrap.createDiv({ cls: 'inline-html-checkbox-row' });
@@ -215,7 +352,34 @@ export function renderElementEditor(
     const expandedPanel = listSymWrap.createDiv({
       cls: `inline-html-list-symbol-expanded ${uCfg.prependSymbol ? '' : 'is-hidden'}`,
     });
-    const fieldRow = expandedPanel.createDiv({ cls: 'inline-html-form-row' });
+
+    // 符号模式单选（统一符号 / 自定义多级符号）
+    const modeRow = expandedPanel.createDiv({
+      cls: 'inline-html-form-row inline-html-symbol-mode-row',
+    });
+    modeRow.createSpan({ cls: 'inline-html-field-label', text: '符号模式：' });
+
+    const unifiedLabel = modeRow.createEl('label', {
+      cls: 'inline-html-radio-label',
+    });
+    const unifiedRadio = unifiedLabel.createEl('input', { type: 'radio' });
+    unifiedRadio.name = 'inline-html-ul-symbol-mode';
+    unifiedRadio.checked = uCfg.mode !== 'multilevel';
+    unifiedLabel.createSpan({ text: '统一符号' });
+
+    const multiLabel = modeRow.createEl('label', {
+      cls: 'inline-html-radio-label',
+    });
+    const multiRadio = multiLabel.createEl('input', { type: 'radio' });
+    multiRadio.name = 'inline-html-ul-symbol-mode';
+    multiRadio.checked = uCfg.mode === 'multilevel';
+    multiLabel.createSpan({ text: '自定义多级符号' });
+
+    // (A) 统一符号面板
+    const unifiedPanel = expandedPanel.createDiv({
+      cls: `inline-html-symbol-mode-panel ${uCfg.mode === 'multilevel' ? 'is-hidden' : ''}`,
+    });
+    const fieldRow = unifiedPanel.createDiv({ cls: 'inline-html-form-row' });
     fieldRow.createSpan({ cls: 'inline-html-field-label', text: '自定义符号：' });
     const symInput = fieldRow.createEl('input', {
       type: 'text',
@@ -225,7 +389,125 @@ export function renderElementEditor(
     });
     fieldRow.createSpan({
       cls: 'inline-html-hint-text',
-      text: '自动拼在 <p> 文本最前并隔 1 个空格',
+      text: '所有层级统一使用此符号',
+    });
+
+    renderSymbolColorRow(
+      unifiedPanel,
+      uCfg.symbolColor,
+      preset.variables,
+      (nextColor) => {
+        uCfg.symbolColor = nextColor;
+        callbacks.onMutatePreset();
+      },
+    );
+
+    // (B) 自定义多级符号面板
+    const multiPanel = expandedPanel.createDiv({
+      cls: `inline-html-symbol-mode-panel ${uCfg.mode === 'multilevel' ? '' : 'is-hidden'}`,
+    });
+    const levelsListEl = multiPanel.createDiv({
+      cls: 'inline-html-symbol-levels-list',
+    });
+
+    const renderUnorderedLevelItems = (): void => {
+      levelsListEl.empty();
+      const levels = uCfg.levels!;
+      levels.forEach((lvItem, idx) => {
+        const card = levelsListEl.createDiv({
+          cls: 'inline-html-symbol-level-card',
+        });
+        const topRow = card.createDiv({
+          cls: 'inline-html-symbol-level-header',
+        });
+        topRow.createSpan({
+          cls: 'inline-html-level-badge',
+          text: `第 ${idx + 1} 层级`,
+        });
+
+        const symGroup = topRow.createDiv({
+          cls: 'inline-html-level-inline-group',
+        });
+        symGroup.createSpan({ cls: 'inline-html-field-label', text: '符号：' });
+        const lvSymInput = symGroup.createEl('input', {
+          type: 'text',
+          cls: 'inline-html-short-text-input',
+          value: lvItem.bulletSymbol,
+          placeholder: `默认 ${getRecommendedUnorderedSymbolForLevel(idx)}`,
+        });
+        lvSymInput.addEventListener('input', () => {
+          lvItem.bulletSymbol = lvSymInput.value;
+          callbacks.onMutatePreset();
+        });
+
+        if (idx >= 1) {
+          const delBtn = topRow.createEl('button', {
+            text: '删除',
+            cls: 'inline-html-btn-sm inline-html-btn-danger inline-html-level-del-btn',
+          });
+          delBtn.addEventListener('click', () => {
+            levels.splice(idx, 1);
+            renderUnorderedLevelItems();
+            callbacks.onMutatePreset(true);
+          });
+        }
+
+        renderSymbolColorRow(
+          card,
+          lvItem.color,
+          preset.variables,
+          (nextColor) => {
+            lvItem.color = nextColor;
+            callbacks.onMutatePreset();
+          },
+        );
+      });
+    };
+    renderUnorderedLevelItems();
+
+    const multiFooter = multiPanel.createDiv({
+      cls: 'inline-html-symbol-levels-footer',
+    });
+    const addLevelBtn = multiFooter.createEl('button', {
+      text: '+ 新增层级',
+      cls: 'inline-html-btn-sm',
+    });
+    multiFooter.createSpan({
+      cls: 'inline-html-hint-text',
+      text: '超出已定义层级时按顺序循环复用',
+    });
+
+    addLevelBtn.addEventListener('click', () => {
+      const levels = uCfg.levels!;
+      const nextIdx = levels.length;
+      const baseColor = levels[0]?.color ?? DEFAULT_LIST_SYMBOL_COLOR;
+      levels.push({
+        bulletSymbol: getRecommendedUnorderedSymbolForLevel(nextIdx),
+        color: baseColor,
+      });
+      renderUnorderedLevelItems();
+      callbacks.onMutatePreset(true);
+    });
+
+    const syncUnorderedModePanels = (): void => {
+      const isMulti = uCfg.mode === 'multilevel';
+      unifiedPanel.toggleClass('is-hidden', isMulti);
+      multiPanel.toggleClass('is-hidden', !isMulti);
+    };
+
+    unifiedRadio.addEventListener('change', () => {
+      if (unifiedRadio.checked) {
+        uCfg.mode = 'unified';
+        syncUnorderedModePanels();
+        callbacks.onMutatePreset(true);
+      }
+    });
+    multiRadio.addEventListener('change', () => {
+      if (multiRadio.checked) {
+        uCfg.mode = 'multilevel';
+        syncUnorderedModePanels();
+        callbacks.onMutatePreset(true);
+      }
     });
 
     chk.addEventListener('change', () => {
@@ -242,6 +524,21 @@ export function renderElementEditor(
       blockCfg.orderedSymbol = createDefaultOrderedSymbol();
     }
     const oCfg = blockCfg.orderedSymbol;
+    if (!oCfg.mode) {
+      oCfg.mode = 'unified';
+    }
+    if (typeof oCfg.symbolColor !== 'string') {
+      oCfg.symbolColor = DEFAULT_LIST_SYMBOL_COLOR;
+    }
+    if (!Array.isArray(oCfg.levels) || oCfg.levels.length === 0) {
+      oCfg.levels = [
+        {
+          orderedStyle: oCfg.orderedStyle,
+          orderedSuffix: oCfg.orderedSuffix,
+          color: oCfg.symbolColor,
+        },
+      ];
+    }
 
     const listSymWrap = controlBox.createDiv({ cls: 'inline-html-list-symbol-box' });
     const toggleRow = listSymWrap.createDiv({ cls: 'inline-html-checkbox-row' });
@@ -249,7 +546,7 @@ export function renderElementEditor(
     chk.id = 'inline-html-ol-prepend';
     chk.checked = oCfg.prependSymbol;
     const lbl = toggleRow.createEl('label', {
-      text: '补入有序列表编号',
+      text: '补入有序列表符号',
     });
     lbl.htmlFor = chk.id;
 
@@ -257,7 +554,34 @@ export function renderElementEditor(
       cls: `inline-html-list-symbol-expanded ${oCfg.prependSymbol ? '' : 'is-hidden'}`,
     });
 
-    const styleRow = expandedPanel.createDiv({
+    // 符号模式单选（统一符号 / 自定义多级符号）
+    const modeRow = expandedPanel.createDiv({
+      cls: 'inline-html-form-row inline-html-symbol-mode-row',
+    });
+    modeRow.createSpan({ cls: 'inline-html-field-label', text: '符号模式：' });
+
+    const unifiedLabel = modeRow.createEl('label', {
+      cls: 'inline-html-radio-label',
+    });
+    const unifiedRadio = unifiedLabel.createEl('input', { type: 'radio' });
+    unifiedRadio.name = 'inline-html-ol-symbol-mode';
+    unifiedRadio.checked = oCfg.mode !== 'multilevel';
+    unifiedLabel.createSpan({ text: '统一符号' });
+
+    const multiLabel = modeRow.createEl('label', {
+      cls: 'inline-html-radio-label',
+    });
+    const multiRadio = multiLabel.createEl('input', { type: 'radio' });
+    multiRadio.name = 'inline-html-ol-symbol-mode';
+    multiRadio.checked = oCfg.mode === 'multilevel';
+    multiLabel.createSpan({ text: '自定义多级符号' });
+
+    // (A) 统一符号面板
+    const unifiedPanel = expandedPanel.createDiv({
+      cls: `inline-html-symbol-mode-panel ${oCfg.mode === 'multilevel' ? 'is-hidden' : ''}`,
+    });
+
+    const styleRow = unifiedPanel.createDiv({
       cls: 'inline-html-form-row inline-html-nowrap-row',
     });
     styleRow.createSpan({ cls: 'inline-html-field-label', text: '符号样式：' });
@@ -276,7 +600,7 @@ export function renderElementEditor(
       }
     }
 
-    const suffixRow = expandedPanel.createDiv({
+    const suffixRow = unifiedPanel.createDiv({
       cls: 'inline-html-form-row inline-html-nowrap-row',
     });
     suffixRow.createSpan({ cls: 'inline-html-field-label', text: '序号后缀：' });
@@ -285,6 +609,148 @@ export function renderElementEditor(
       cls: 'inline-html-tiny-text-input',
       value: oCfg.orderedSuffix,
       placeholder: '如 . 或 、',
+    });
+
+    renderSymbolColorRow(
+      unifiedPanel,
+      oCfg.symbolColor,
+      preset.variables,
+      (nextColor) => {
+        oCfg.symbolColor = nextColor;
+        callbacks.onMutatePreset();
+      },
+    );
+
+    // (B) 自定义多级符号面板
+    const multiPanel = expandedPanel.createDiv({
+      cls: `inline-html-symbol-mode-panel ${oCfg.mode === 'multilevel' ? '' : 'is-hidden'}`,
+    });
+    const levelsListEl = multiPanel.createDiv({
+      cls: 'inline-html-symbol-levels-list',
+    });
+
+    const renderOrderedLevelItems = (): void => {
+      levelsListEl.empty();
+      const levels = oCfg.levels!;
+      levels.forEach((lvItem, idx) => {
+        const card = levelsListEl.createDiv({
+          cls: 'inline-html-symbol-level-card',
+        });
+        const topRow = card.createDiv({
+          cls: 'inline-html-symbol-level-header',
+        });
+        topRow.createSpan({
+          cls: 'inline-html-level-badge',
+          text: `第 ${idx + 1} 层级`,
+        });
+
+        if (idx >= 1) {
+          const delBtn = topRow.createEl('button', {
+            text: '删除',
+            cls: 'inline-html-btn-sm inline-html-btn-danger inline-html-level-del-btn',
+          });
+          delBtn.addEventListener('click', () => {
+            levels.splice(idx, 1);
+            renderOrderedLevelItems();
+            callbacks.onMutatePreset(true);
+          });
+        }
+
+        const lvStyleRow = card.createDiv({ cls: 'inline-html-form-row' });
+        lvStyleRow.createSpan({ cls: 'inline-html-field-label', text: '样式：' });
+        const lvSelect = lvStyleRow.createEl('select', {
+          cls: 'dropdown inline-html-ordered-select',
+        });
+        for (const optMeta of ORDERED_STYLE_OPTIONS) {
+          const optEl = lvSelect.createEl('option', {
+            value: optMeta.style,
+            text: optMeta.previewLabel,
+          });
+          if (optMeta.style === lvItem.orderedStyle) {
+            optEl.selected = true;
+          }
+        }
+
+        lvStyleRow.createSpan({ cls: 'inline-html-field-label', text: '后缀：' });
+        const lvSuffixInput = lvStyleRow.createEl('input', {
+          type: 'text',
+          cls: 'inline-html-tiny-text-input',
+          value: lvItem.orderedSuffix,
+          placeholder: '如 . 或 、',
+        });
+
+        lvSelect.addEventListener('change', () => {
+          const nextStyle = lvSelect.value as OrderedListSymbolStyle;
+          lvItem.orderedStyle = nextStyle;
+          const recommendedSuffix = getDefaultOrderedSuffix(nextStyle);
+          lvItem.orderedSuffix = recommendedSuffix;
+          lvSuffixInput.value = recommendedSuffix;
+          callbacks.onMutatePreset(true);
+        });
+
+        lvSuffixInput.addEventListener('input', () => {
+          lvItem.orderedSuffix = lvSuffixInput.value;
+          callbacks.onMutatePreset();
+        });
+
+        renderSymbolColorRow(
+          card,
+          lvItem.color,
+          preset.variables,
+          (nextColor) => {
+            lvItem.color = nextColor;
+            callbacks.onMutatePreset();
+          },
+        );
+      });
+    };
+    renderOrderedLevelItems();
+
+    const multiFooter = multiPanel.createDiv({
+      cls: 'inline-html-symbol-levels-footer',
+    });
+    const addLevelBtn = multiFooter.createEl('button', {
+      text: '+ 新增层级',
+      cls: 'inline-html-btn-sm',
+    });
+    multiFooter.createSpan({
+      cls: 'inline-html-hint-text',
+      text: '超出已定义层级时按顺序循环复用',
+    });
+
+    addLevelBtn.addEventListener('click', () => {
+      const levels = oCfg.levels!;
+      const nextIdx = levels.length;
+      const nextStyle = getRecommendedOrderedStyleForLevel(nextIdx);
+      const baseColor = levels[0]?.color ?? DEFAULT_LIST_SYMBOL_COLOR;
+      levels.push({
+        orderedStyle: nextStyle,
+        orderedSuffix: getDefaultOrderedSuffix(nextStyle),
+        color: baseColor,
+      });
+      renderOrderedLevelItems();
+      callbacks.onMutatePreset(true);
+    });
+
+    const syncOrderedModePanels = (): void => {
+      const isMulti = oCfg.mode === 'multilevel';
+      unifiedPanel.toggleClass('is-hidden', isMulti);
+      multiPanel.toggleClass('is-hidden', !isMulti);
+    };
+
+    unifiedRadio.addEventListener('change', () => {
+      if (unifiedRadio.checked) {
+        oCfg.mode = 'unified';
+        syncOrderedModePanels();
+        callbacks.onMutatePreset(true);
+      }
+    });
+    multiRadio.addEventListener('change', () => {
+      if (multiRadio.checked) {
+        oCfg.mode = 'multilevel';
+        syncOrderedModePanels();
+        callbacks.onMutatePreset(true);
+      }
     });
 
     chk.addEventListener('change', () => {

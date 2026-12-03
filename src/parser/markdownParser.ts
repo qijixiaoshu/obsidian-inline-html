@@ -300,6 +300,7 @@ function processListNode(
   listNode: List,
   source: string,
   out: DocumentBlockNode[],
+  depth = 0,
 ): void {
   let orderCounter =
     typeof listNode.start === 'number' && listNode.start > 0
@@ -315,10 +316,10 @@ function processListNode(
         : 'unorderedList';
 
     const itemMeta = isTask
-      ? { checked: Boolean(item.checked) }
+      ? { depth, checked: Boolean(item.checked) }
       : listNode.ordered
-        ? { orderIndex: orderCounter++ }
-        : undefined;
+        ? { depth, orderIndex: orderCounter++ }
+        : { depth };
 
     if (item.children.length === 0) {
       out.push({
@@ -337,12 +338,14 @@ function processListNode(
           kind: 'adapted',
           elementType: itemType,
           runs: parsePhrasingToRuns(child.children, source),
-          listMeta: !firstParagraphEmitted ? itemMeta : undefined,
+          listMeta: !firstParagraphEmitted
+            ? itemMeta
+            : { depth, suppressSymbol: true },
         });
         firstParagraphEmitted = true;
       } else if (child.type === 'list') {
-        // 深度优先按阅读顺序展平子列表，子列表各自独立重新计数
-        processListNode(child, source, out);
+        // 深度优先按阅读顺序展平子列表，子列表各自独立重新计数且层级 +1
+        processListNode(child, source, out, depth + 1);
       } else {
         processBlockNode(child, source, out);
       }

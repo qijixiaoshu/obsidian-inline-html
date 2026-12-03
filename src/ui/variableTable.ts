@@ -24,7 +24,7 @@ export function renderVariableTable(
   });
   titleWrap.createSpan({
     cls: 'inline-html-card-subtitle',
-    text: '在下方任意 CSS 输入框或分割线颜色中填写 {变量名} 即可全局复用，点击引用标签可复制',
+    text: '在下方任意 CSS 输入框、列表符号颜色或分割线颜色中填写 {变量名} 即可全局复用，点击引用标签可复制',
   });
 
   const addBtn = header.createEl('button', {

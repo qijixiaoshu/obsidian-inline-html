@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyListIndentToSectionStyle,
   mergeInlineStyles,
   parseCssDeclarations,
   resolveBlockStyleString,
@@ -65,6 +66,24 @@ describe('cssMerger', () => {
     );
     expect(strikeOverBoldItalic.style).toBe(
       'font-weight: 700; font-style: italic; color: #999999; text-decoration: line-through;',
+    );
+  });
+
+  it('applies cumulative list indentation onto section styles cleanly', () => {
+    expect(applyListIndentToSectionStyle('margin: 0 0 8px 0;', 0)).toBe(
+      'margin: 0 0 8px 0;',
+    );
+    expect(applyListIndentToSectionStyle('margin: 0 0 8px 0;', 24)).toBe(
+      'margin: 0 0 8px 0; padding-left: 24px;',
+    );
+    expect(
+      applyListIndentToSectionStyle('margin: 0; padding-left: 10px;', 24),
+    ).toBe('margin: 0; padding-left: 34px;');
+    expect(applyListIndentToSectionStyle('padding: 4px 12px;', 20)).toBe(
+      'padding: 4px 12px; padding-left: 32px;',
+    );
+    expect(applyListIndentToSectionStyle('padding-left: 1.5em;', 24)).toBe(
+      'padding-left: calc(1.5em + 24px);',
     );
   });
 });

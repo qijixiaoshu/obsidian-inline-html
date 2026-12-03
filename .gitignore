@@ -5,6 +5,9 @@ data.json
 main.js
 *.js.map
 
+# Local release zip backups
+releases/
+
 # Dependencies
 node_modules/
 coverage/
