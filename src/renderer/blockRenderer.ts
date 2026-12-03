@@ -1,4 +1,4 @@
-import type { BlockElementType, StylePreset } from '../types/settings';
+import type { StylePreset } from '../types/settings';
 import type { DocumentBlockNode, RenderWarnings } from '../types/ir';
 import {
   DEFAULT_LIST_INDENT_PX,
@@ -8,7 +8,7 @@ import {
   createDefaultDividerStyle,
 } from '../defaults/defaultPreset';
 import {
-  applyListIndentToSectionStyle,
+  applyListIndentStyle,
   resolveBlockStyleString,
   sanitizeCssValueForStyleAttr,
 } from '../style/cssMerger';
@@ -30,16 +30,6 @@ interface FormattedChunk {
   blankLinesBefore: number;
   blankLinesAfter: number;
   html: string;
-}
-
-function isListElementType(
-  elementType: BlockElementType,
-): elementType is 'unorderedList' | 'orderedList' | 'taskList' {
-  return (
-    elementType === 'unorderedList' ||
-    elementType === 'orderedList' ||
-    elementType === 'taskList'
-  );
 }
 
 /**
@@ -161,22 +151,129 @@ export function renderIrBlocksToHtml(
       continue;
     }
 
-    // 11 类已适配文本类块级元素
+    if (block.kind === 'list_group') {
+      const rootCfg = preset.elements[block.rootElementType];
+      const before = clampBlankLines(rootCfg.blankLinesBefore);
+      const after = clampBlankLines(rootCfg.blankLinesAfter);
+
+      if (rootCfg.exportAsComment) {
+        const commentLines = block.items.map((entry) => {
+          const entryCfg = preset.elements[entry.elementType];
+          const listMarker = resolveListItemMarker(
+            entry.elementType,
+            entryCfg,
+            entry.listMeta,
+          );
+          const depth = Math.max(0, Math.floor(entry.listMeta.depth ?? 0));
+          const indentSpaces = '  '.repeat(depth);
+          return `${indentSpaces}${extractPlainTextFromRuns(entry.runs, listMarker.prefixWithSpace)}`;
+        });
+        const safeComment = escapeHtmlCommentText(commentLines.join('\n'));
+        chunks.push({
+          blankLinesBefore: before,
+          blankLinesAfter: after,
+          html: safeComment.length > 0 ? `<!-- ${safeComment} -->` : '<!-- -->',
+        });
+        continue;
+      }
+
+      const secRes = resolveBlockStyleString(
+        rootCfg.sectionStyle,
+        preset.variables,
+      );
+      const groupUndefinedSet = new Set<string>(secRes.undefinedVars);
+      const indentUnit = clampNonNegativePx(
+        preset.listIndentPx ?? DEFAULT_LIST_INDENT_PX,
+        DEFAULT_LIST_INDENT_PX,
+        200,
+      );
+
+      const paragraphTags: string[] = [];
+      for (const entry of block.items) {
+        const entryCfg = preset.elements[entry.elementType];
+        const pRes = resolveBlockStyleString(
+          entryCfg.paragraphStyle,
+          preset.variables,
+        );
+        for (const v of pRes.undefinedVars) {
+          groupUndefinedSet.add(v);
+        }
+
+        const listMarker = resolveListItemMarker(
+          entry.elementType,
+          entryCfg,
+          entry.listMeta,
+        );
+        let markerStyle = '';
+        if (listMarker.rawColor) {
+          const markerColorRes = resolveStyleVariables(
+            listMarker.rawColor,
+            preset.variables,
+          );
+          for (const v of markerColorRes.undefinedVars) {
+            groupUndefinedSet.add(v);
+          }
+          const safeMarkerColor = sanitizeCssValueForStyleAttr(
+            markerColorRes.resolved,
+          );
+          if (safeMarkerColor) {
+            markerStyle = `color: ${safeMarkerColor};`;
+          }
+        }
+
+        const depth = Math.max(0, Math.floor(entry.listMeta.depth ?? 0));
+        const pStyleStr = applyListIndentStyle(pRes.style, depth * indentUnit);
+
+        const inlineRes = renderInlineRunsToHtml(
+          entry.runs,
+          entryCfg.inlineStyles,
+          preset.variables,
+          listMarker.prefixWithSpace,
+          markerStyle,
+        );
+        for (const v of inlineRes.undefinedVars) {
+          groupUndefinedSet.add(v);
+        }
+        if (inlineRes.unadaptedInlineCount > 0) {
+          unadaptedCount += inlineRes.unadaptedInlineCount;
+          for (const t of inlineRes.unadaptedInlineTypes) {
+            unadaptedTypesSet.add(t);
+          }
+        }
+
+        const pAttr = pStyleStr ? ` style="${pStyleStr}"` : '';
+        paragraphTags.push(`  <p${pAttr}>${inlineRes.innerHtml}</p>`);
+      }
+
+      for (const v of groupUndefinedSet) {
+        undefinedVarsSet.add(v);
+      }
+
+      const secAttr = secRes.style ? ` style="${secRes.style}"` : '';
+      const sectionTag = `<section${secAttr}>\n${paragraphTags.join('\n')}\n</section>`;
+      const warningComments = Array.from(groupUndefinedSet).map(
+        (uv) =>
+          `<!-- [Inline HTML 警告: 未定义样式变量 {${escapeHtmlCommentText(uv)}}] -->`,
+      );
+
+      chunks.push({
+        blankLinesBefore: before,
+        blankLinesAfter: after,
+        html:
+          warningComments.length > 0
+            ? `${warningComments.join('\n')}\n${sectionTag}`
+            : sectionTag,
+      });
+      continue;
+    }
+
+    // 非列表文本类块级元素（paragraph / h1..h6 / blockquote）
     const elemConfig = preset.elements[block.elementType];
     const before = clampBlankLines(elemConfig.blankLinesBefore);
     const after = clampBlankLines(elemConfig.blankLinesAfter);
 
-    const isListElement = isListElementType(block.elementType);
-
-    const listMarker = isListElementType(block.elementType)
-      ? resolveListItemMarker(block.elementType, elemConfig, block.listMeta)
-      : { markerText: '', prefixWithSpace: '', rawColor: '' };
-
     if (elemConfig.exportAsComment) {
-      const plainBody = extractPlainTextFromRuns(
-        block.runs,
-        listMarker.prefixWithSpace,
-      );
+      const plainBody = extractPlainTextFromRuns(block.runs);
       const safeComment = escapeHtmlCommentText(plainBody);
       chunks.push({
         blankLinesBefore: before,
@@ -195,46 +292,15 @@ export function renderIrBlocksToHtml(
       preset.variables,
     );
 
-    let markerStyle = '';
-    const markerUndefinedVars: string[] = [];
-    if (listMarker.rawColor) {
-      const markerColorRes = resolveStyleVariables(
-        listMarker.rawColor,
-        preset.variables,
-      );
-      markerUndefinedVars.push(...markerColorRes.undefinedVars);
-      const safeMarkerColor = sanitizeCssValueForStyleAttr(markerColorRes.resolved);
-      if (safeMarkerColor) {
-        markerStyle = `color: ${safeMarkerColor};`;
-      }
-    }
-
-    let sectionStyleStr = secRes.style;
-    if (isListElement) {
-      const depth = Math.max(0, Math.floor(block.listMeta?.depth ?? 0));
-      const indentUnit = clampNonNegativePx(
-        preset.listIndentPx ?? DEFAULT_LIST_INDENT_PX,
-        DEFAULT_LIST_INDENT_PX,
-        200,
-      );
-      sectionStyleStr = applyListIndentToSectionStyle(
-        sectionStyleStr,
-        depth * indentUnit,
-      );
-    }
-
     const inlineRes = renderInlineRunsToHtml(
       block.runs,
       elemConfig.inlineStyles,
       preset.variables,
-      listMarker.prefixWithSpace,
-      markerStyle,
     );
 
     const blockUndefinedSet = new Set<string>([
       ...secRes.undefinedVars,
       ...pRes.undefinedVars,
-      ...markerUndefinedVars,
       ...inlineRes.undefinedVars,
     ]);
     for (const v of blockUndefinedSet) {
@@ -248,7 +314,7 @@ export function renderIrBlocksToHtml(
       }
     }
 
-    const secAttr = sectionStyleStr ? ` style="${sectionStyleStr}"` : '';
+    const secAttr = secRes.style ? ` style="${secRes.style}"` : '';
     const pAttr = pRes.style ? ` style="${pRes.style}"` : '';
     const sectionTag = `<section${secAttr}>\n  <p${pAttr}>${inlineRes.innerHtml}</p>\n</section>`;
 

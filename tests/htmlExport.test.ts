@@ -238,40 +238,44 @@ console.log("<tag>");
     });
   });
 
-  it('applies unified listIndentPx across unordered, ordered, and task lists at every nesting depth', () => {
+  it('groups each top-level list item and its nested children into one <section> and applies listIndentPx to <p>', () => {
     const preset = createDefaultPreset();
     preset.listIndentPx = 20;
-    preset.elements.unorderedList.sectionStyle = 'margin: 0 0 6px 0;';
-    preset.elements.unorderedList.paragraphStyle = '';
-    preset.elements.orderedList.sectionStyle = 'margin: 0 0 6px 0;';
-    preset.elements.orderedList.paragraphStyle = '';
-    preset.elements.taskList.sectionStyle = 'margin: 0 0 6px 0;';
-    preset.elements.taskList.paragraphStyle = '';
+    preset.elements.unorderedList.sectionStyle = 'margin: 0 0 8px 0; background: #fafafa;';
+    preset.elements.unorderedList.paragraphStyle = 'margin: 0; color: #111;';
+    preset.elements.orderedList.sectionStyle = 'margin: 0 0 99px 0;';
+    preset.elements.orderedList.paragraphStyle = 'margin: 0; color: #222;';
+    preset.elements.taskList.sectionStyle = 'margin: 0 0 88px 0;';
+    preset.elements.taskList.paragraphStyle = 'margin: 0; color: #333;';
 
-    const md = `- 一级无序
-  1. 二级有序
-     - [x] 三级任务
-        - 四级无序`;
+    const md = `- 一级无序A
+  1. 二级有序A1
+     - [x] 三级任务A1a
+        - 四级无序A1a1
+- 一级无序B`;
 
     const { sectionsHtml } = convertMarkdownToInlineHtml(md, preset);
-    expect(sectionsHtml).toContain(
-      '<section style="margin: 0 0 6px 0;">\n  <p>一级无序</p>\n</section>',
-    );
-    expect(sectionsHtml).toContain(
-      '<section style="margin: 0 0 6px 0; padding-left: 20px;">\n  <p>二级有序</p>\n</section>',
-    );
-    expect(sectionsHtml).toContain(
-      '<section style="margin: 0 0 6px 0; padding-left: 40px;">\n  <p>三级任务</p>\n</section>',
-    );
-    expect(sectionsHtml).toContain(
-      '<section style="margin: 0 0 6px 0; padding-left: 60px;">\n  <p>四级无序</p>\n</section>',
+    // 2 条一级列表项 -> 恰好生成 2 个 <section>
+    expect(sectionsHtml.match(/<section\b/g)?.length).toBe(2);
+    expect(sectionsHtml).toBe(
+      [
+        '<section style="margin: 0 0 8px 0; background: #fafafa;">',
+        '  <p style="margin: 0; color: #111;">一级无序A</p>',
+        '  <p style="margin: 0; color: #222; padding-left: 20px;">二级有序A1</p>',
+        '  <p style="margin: 0; color: #333; padding-left: 40px;">三级任务A1a</p>',
+        '  <p style="margin: 0; color: #111; padding-left: 60px;">四级无序A1a1</p>',
+        '</section>',
+        '<section style="margin: 0 0 8px 0; background: #fafafa;">',
+        '  <p style="margin: 0; color: #111;">一级无序B</p>',
+        '</section>',
+      ].join('\n'),
     );
   });
 
   it('renders unified and multilevel colored list symbols (with cycling, variable resolution, and preset JSON roundtrip)', () => {
     const preset = createDefaultPreset();
     preset.listIndentPx = 18;
-    preset.elements.unorderedList.sectionStyle = '';
+    preset.elements.unorderedList.sectionStyle = 'margin: 0 0 10px 0;';
     preset.elements.unorderedList.paragraphStyle = '';
     preset.elements.unorderedList.unorderedSymbol = {
       prependSymbol: true,
@@ -294,23 +298,17 @@ console.log("<tag>");
 
     const res = convertMarkdownToInlineHtml(md, preset);
     expect(res.warnings.undefinedVariables).toEqual([]);
-    expect(res.sectionsHtml).toContain(
-      '<section>\n  <p><span style="color: #333333;">•</span> 一级</p>\n</section>',
-    );
-    expect(res.sectionsHtml).toContain(
-      '<section style="padding-left: 18px;">\n  <p><span style="color: #1A73E8;">◦</span> 二级<span style="font-weight: 700; color: #111111;">加粗</span></p>\n</section>',
-    );
-    expect(res.sectionsHtml).toContain(
-      '<section style="padding-left: 36px;">\n  <p><span style="color: #E65100;">▪</span> 三级</p>\n</section>',
-    );
-    expect(res.sectionsHtml).toContain(
-      '<section style="padding-left: 54px;">\n  <p><span style="color: #333333;">•</span> 四级循环一级</p>\n</section>',
-    );
-    expect(res.sectionsHtml).toContain(
-      '<section style="padding-left: 72px;">\n  <p><span style="color: #1A73E8;">◦</span> 五级循环二级</p>\n</section>',
-    );
-    expect(res.sectionsHtml).toContain(
-      '<section style="padding-left: 90px;">\n  <p><span style="color: #E65100;">▪</span> 六级循环三级</p>\n</section>',
+    expect(res.sectionsHtml).toBe(
+      [
+        '<section style="margin: 0 0 10px 0;">',
+        '  <p><span style="color: #333333;">•</span> 一级</p>',
+        '  <p style="padding-left: 18px;"><span style="color: #1A73E8;">◦</span> 二级<span style="font-weight: 700; color: #111111;">加粗</span></p>',
+        '  <p style="padding-left: 36px;"><span style="color: #E65100;">▪</span> 三级</p>',
+        '  <p style="padding-left: 54px;"><span style="color: #333333;">•</span> 四级循环一级</p>',
+        '  <p style="padding-left: 72px;"><span style="color: #1A73E8;">◦</span> 五级循环二级</p>',
+        '  <p style="padding-left: 90px;"><span style="color: #E65100;">▪</span> 六级循环三级</p>',
+        '</section>',
+      ].join('\n'),
     );
 
     // JSON 导出再导入验证完整保留多级符号与多级间距
@@ -326,8 +324,8 @@ console.log("<tag>");
       { bulletSymbol: '▪', color: '#E65100' },
     ]);
 
-    // 验证有序列表多级编号独立计数与符号设色告警
-    preset.elements.orderedList.sectionStyle = '';
+    // 验证有序列表多级编号独立计数、按一级项拆组与符号设色告警
+    preset.elements.orderedList.sectionStyle = 'margin: 0 0 8px 0;';
     preset.elements.orderedList.paragraphStyle = '';
     preset.elements.orderedList.orderedSymbol = {
       prependSymbol: true,
@@ -348,20 +346,19 @@ console.log("<tag>");
 2. 章二`;
     const olRes = convertMarkdownToInlineHtml(olMd, preset);
     expect(olRes.warnings.undefinedVariables).toEqual(['未定义符号色']);
-    expect(olRes.sectionsHtml).toContain(
-      '<section>\n  <p><span style="color: #333333;">1.</span> 章一</p>\n</section>',
-    );
-    expect(olRes.sectionsHtml).toContain(
-      '<p><span style="color: {未定义符号色};">a.</span> 节一</p>',
-    );
-    expect(olRes.sectionsHtml).toContain(
-      '<p><span style="color: {未定义符号色};">b.</span> 节二</p>',
-    );
-    expect(olRes.sectionsHtml).toContain(
-      '<section style="padding-left: 36px;">\n  <p><span style="color: #333333;">1.</span> 点一</p>\n</section>',
-    );
-    expect(olRes.sectionsHtml).toContain(
-      '<section>\n  <p><span style="color: #333333;">2.</span> 章二</p>\n</section>',
+    expect(olRes.sectionsHtml).toBe(
+      [
+        '<!-- [Inline HTML 警告: 未定义样式变量 {未定义符号色}] -->',
+        '<section style="margin: 0 0 8px 0;">',
+        '  <p><span style="color: #333333;">1.</span> 章一</p>',
+        '  <p style="padding-left: 18px;"><span style="color: {未定义符号色};">a.</span> 节一</p>',
+        '  <p style="padding-left: 18px;"><span style="color: {未定义符号色};">b.</span> 节二</p>',
+        '  <p style="padding-left: 36px;"><span style="color: #333333;">1.</span> 点一</p>',
+        '</section>',
+        '<section style="margin: 0 0 8px 0;">',
+        '  <p><span style="color: #333333;">2.</span> 章二</p>',
+        '</section>',
+      ].join('\n'),
     );
   });
 });

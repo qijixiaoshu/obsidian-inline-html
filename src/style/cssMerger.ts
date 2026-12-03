@@ -153,18 +153,18 @@ function addPxToCssLength(rawVal: string, addPx: number): string {
 }
 
 /**
- * 为嵌套子级列表在 <section> 内联样式上叠加左缩进 padding-left（一级列表 extraIndentPx=0 时不改动原样式）
+ * 为嵌套子级列表在 <p> 内联样式上叠加左缩进 padding-left（一级列表 extraIndentPx=0 时不改动原样式）
  */
-export function applyListIndentToSectionStyle(
-  sectionStyle: string,
+export function applyListIndentStyle(
+  baseStyle: string,
   extraIndentPx: number,
 ): string {
   if (!Number.isFinite(extraIndentPx) || extraIndentPx <= 0) {
-    return sectionStyle;
+    return baseStyle;
   }
 
   const roundedIndent = Math.round(extraIndentPx * 100) / 100;
-  const decls = parseCssDeclarations(sectionStyle);
+  const decls = parseCssDeclarations(baseStyle);
 
   if (decls.has('padding-left')) {
     const prev = decls.get('padding-left')!;
@@ -193,6 +193,8 @@ export function applyListIndentToSectionStyle(
 
   return serializeCssDeclarations(decls);
 }
+
+export const applyListIndentToSectionStyle = applyListIndentStyle;
 
 /**
  * 按固定优先级（bold < italic < boldItalic < strikethrough < highlight）

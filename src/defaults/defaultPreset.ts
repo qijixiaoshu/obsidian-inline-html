@@ -25,11 +25,12 @@ export const CURRENT_SCHEMA_VERSION = 2;
 export const DEFAULT_LIST_INDENT_PX = 24;
 export const DEFAULT_LIST_SYMBOL_COLOR = '#333333';
 
-export const RECOMMENDED_UNORDERED_SYMBOLS: readonly string[] = ['•', '◦', '▪'];
+export const RECOMMENDED_UNORDERED_SYMBOLS: readonly string[] = ['•', '◦', '▪', '▫'];
 export const RECOMMENDED_ORDERED_STYLES: readonly OrderedListSymbolStyle[] = [
   'decimal',
   'lower-latin',
   'lower-roman',
+  'circled-decimal',
 ];
 
 export function getRecommendedUnorderedSymbolForLevel(levelIndex: number): string {
@@ -92,18 +93,32 @@ export function createDefaultInlineStylesForBody(): InlineStyleConfig {
   };
 }
 
+export function createDefaultUnorderedLevels(
+  color = DEFAULT_LIST_SYMBOL_COLOR,
+): UnorderedSymbolLevelItem[] {
+  return RECOMMENDED_UNORDERED_SYMBOLS.map((sym) => ({
+    bulletSymbol: sym,
+    color,
+  }));
+}
+
+export function createDefaultOrderedLevels(
+  color = DEFAULT_LIST_SYMBOL_COLOR,
+): OrderedSymbolLevelItem[] {
+  return RECOMMENDED_ORDERED_STYLES.map((style) => ({
+    orderedStyle: style,
+    orderedSuffix: getDefaultOrderedSuffix(style),
+    color,
+  }));
+}
+
 export function createDefaultUnorderedSymbol(): UnorderedListSymbolConfig {
   return {
     prependSymbol: false,
     mode: 'unified',
     bulletSymbol: '•',
     symbolColor: DEFAULT_LIST_SYMBOL_COLOR,
-    levels: [
-      {
-        bulletSymbol: '•',
-        color: DEFAULT_LIST_SYMBOL_COLOR,
-      },
-    ],
+    levels: createDefaultUnorderedLevels(DEFAULT_LIST_SYMBOL_COLOR),
   };
 }
 
@@ -114,13 +129,7 @@ export function createDefaultOrderedSymbol(): OrderedListSymbolConfig {
     orderedStyle: 'decimal',
     orderedSuffix: '.',
     symbolColor: DEFAULT_LIST_SYMBOL_COLOR,
-    levels: [
-      {
-        orderedStyle: 'decimal',
-        orderedSuffix: '.',
-        color: DEFAULT_LIST_SYMBOL_COLOR,
-      },
-    ],
+    levels: createDefaultOrderedLevels(DEFAULT_LIST_SYMBOL_COLOR),
   };
 }
 
@@ -346,7 +355,7 @@ export function normalizeBlockConfig(
     const symbolColor =
       typeof u.symbolColor === 'string' ? u.symbolColor : DEFAULT_LIST_SYMBOL_COLOR;
     const rawLevels = Array.isArray(u.levels) ? u.levels : [];
-    const levels: UnorderedSymbolLevelItem[] = rawLevels
+    let levels: UnorderedSymbolLevelItem[] = rawLevels
       .filter((item) => item && typeof item === 'object')
       .map((item, idx) => {
         const lv = item as Record<string, unknown>;
@@ -359,11 +368,15 @@ export function normalizeBlockConfig(
             typeof lv.color === 'string' ? lv.color : DEFAULT_LIST_SYMBOL_COLOR,
         };
       });
-    if (levels.length === 0) {
-      levels.push({
-        bulletSymbol,
-        color: symbolColor,
-      });
+    // 缺省层级或旧版统一模式下未改动过的单层占位，自动补齐为 4 层默认符号
+    if (
+      levels.length === 0 ||
+      (mode === 'unified' &&
+        levels.length === 1 &&
+        levels[0].bulletSymbol === bulletSymbol &&
+        levels[0].color === symbolColor)
+    ) {
+      levels = createDefaultUnorderedLevels(symbolColor);
     }
     normalized.unorderedSymbol = {
       prependSymbol: Boolean(u.prependSymbol),
@@ -390,7 +403,7 @@ export function normalizeBlockConfig(
     const symbolColor =
       typeof o.symbolColor === 'string' ? o.symbolColor : DEFAULT_LIST_SYMBOL_COLOR;
     const rawLevels = Array.isArray(o.levels) ? o.levels : [];
-    const levels: OrderedSymbolLevelItem[] = rawLevels
+    let levels: OrderedSymbolLevelItem[] = rawLevels
       .filter((item) => item && typeof item === 'object')
       .map((item, idx) => {
         const lv = item as Record<string, unknown>;
@@ -408,12 +421,16 @@ export function normalizeBlockConfig(
             typeof lv.color === 'string' ? lv.color : DEFAULT_LIST_SYMBOL_COLOR,
         };
       });
-    if (levels.length === 0) {
-      levels.push({
-        orderedStyle: validStyle,
-        orderedSuffix,
-        color: symbolColor,
-      });
+    // 缺省层级或旧版统一模式下未改动过的单层占位，自动补齐为 4 层默认编号
+    if (
+      levels.length === 0 ||
+      (mode === 'unified' &&
+        levels.length === 1 &&
+        levels[0].orderedStyle === validStyle &&
+        levels[0].orderedSuffix === orderedSuffix &&
+        levels[0].color === symbolColor)
+    ) {
+      levels = createDefaultOrderedLevels(symbolColor);
     }
     normalized.orderedSymbol = {
       prependSymbol: Boolean(o.prependSymbol),

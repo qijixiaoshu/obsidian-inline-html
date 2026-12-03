@@ -96,6 +96,23 @@ describe('listMarkerFormatter (13 ordered styles & preview labels)', () => {
 
   it('cycles multilevel unordered and ordered symbols when depth exceeds defined levels', () => {
     const preset = createDefaultPreset();
+    expect(
+      preset.elements.unorderedList.unorderedSymbol?.levels?.map(
+        (l) => l.bulletSymbol,
+      ),
+    ).toEqual(['•', '◦', '▪', '▫']);
+    expect(
+      preset.elements.orderedList.orderedSymbol?.levels?.map((l) => [
+        l.orderedStyle,
+        l.orderedSuffix,
+      ]),
+    ).toEqual([
+      ['decimal', '.'],
+      ['lower-latin', '.'],
+      ['lower-roman', '.'],
+      ['circled-decimal', ''],
+    ]);
+
     preset.elements.unorderedList.unorderedSymbol = {
       prependSymbol: true,
       mode: 'multilevel',

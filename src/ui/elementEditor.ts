@@ -15,8 +15,10 @@ import {
   clampDividerHeight,
   clampNonNegativePx,
   createDefaultDividerStyle,
+  createDefaultOrderedLevels,
   createDefaultOrderedSymbol,
   createDefaultTaskSymbol,
+  createDefaultUnorderedLevels,
   createDefaultUnorderedSymbol,
   getRecommendedOrderedStyleForLevel,
   getRecommendedUnorderedSymbolForLevel,
@@ -331,12 +333,7 @@ export function renderElementEditor(
       uCfg.symbolColor = DEFAULT_LIST_SYMBOL_COLOR;
     }
     if (!Array.isArray(uCfg.levels) || uCfg.levels.length === 0) {
-      uCfg.levels = [
-        {
-          bulletSymbol: uCfg.bulletSymbol || '•',
-          color: uCfg.symbolColor,
-        },
-      ];
+      uCfg.levels = createDefaultUnorderedLevels(uCfg.symbolColor);
     }
 
     const listSymWrap = controlBox.createDiv({ cls: 'inline-html-list-symbol-box' });
@@ -531,13 +528,7 @@ export function renderElementEditor(
       oCfg.symbolColor = DEFAULT_LIST_SYMBOL_COLOR;
     }
     if (!Array.isArray(oCfg.levels) || oCfg.levels.length === 0) {
-      oCfg.levels = [
-        {
-          orderedStyle: oCfg.orderedStyle,
-          orderedSuffix: oCfg.orderedSuffix,
-          color: oCfg.symbolColor,
-        },
-      ];
+      oCfg.levels = createDefaultOrderedLevels(oCfg.symbolColor);
     }
 
     const listSymWrap = controlBox.createDiv({ cls: 'inline-html-list-symbol-box' });

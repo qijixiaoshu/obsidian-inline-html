@@ -36,6 +36,8 @@ export type InlineRunNode =
       text: string;
     };
 
+export type ListElementType = 'unorderedList' | 'orderedList' | 'taskList';
+
 export interface ListItemMeta {
   /** 列表嵌套层级深度（顶层一级列表为 0，二级嵌套为 1，三级嵌套为 2……） */
   depth?: number;
@@ -47,12 +49,24 @@ export interface ListItemMeta {
   checked?: boolean;
 }
 
+export interface ListItemParagraphNode {
+  elementType: ListElementType;
+  runs: InlineRunNode[];
+  listMeta: ListItemMeta;
+}
+
 export type DocumentBlockNode =
   | {
       kind: 'adapted';
-      elementType: Exclude<BlockElementType, 'divider'>;
+      elementType: Exclude<BlockElementType, 'divider' | ListElementType>;
       runs: InlineRunNode[];
-      listMeta?: ListItemMeta;
+    }
+  | {
+      kind: 'list_group';
+      /** 最外层一级列表项的类型（控制外层 <section> 样式、源码上下空行与转注释） */
+      rootElementType: ListElementType;
+      /** 该一级列表项及其所有嵌套子级列表项按阅读顺序排列的 <p> 条目序列 */
+      items: ListItemParagraphNode[];
     }
   | {
       kind: 'divider';

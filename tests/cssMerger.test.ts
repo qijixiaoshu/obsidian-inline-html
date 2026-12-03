@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyListIndentToSectionStyle,
+  applyListIndentStyle,
   mergeInlineStyles,
   parseCssDeclarations,
   resolveBlockStyleString,
@@ -69,20 +69,18 @@ describe('cssMerger', () => {
     );
   });
 
-  it('applies cumulative list indentation onto section styles cleanly', () => {
-    expect(applyListIndentToSectionStyle('margin: 0 0 8px 0;', 0)).toBe(
-      'margin: 0 0 8px 0;',
+  it('applies cumulative list indentation onto paragraph styles cleanly', () => {
+    expect(applyListIndentStyle('margin: 0;', 0)).toBe('margin: 0;');
+    expect(applyListIndentStyle('margin: 0; font-size: 15px;', 24)).toBe(
+      'margin: 0; font-size: 15px; padding-left: 24px;',
     );
-    expect(applyListIndentToSectionStyle('margin: 0 0 8px 0;', 24)).toBe(
-      'margin: 0 0 8px 0; padding-left: 24px;',
+    expect(applyListIndentStyle('margin: 0; padding-left: 10px;', 24)).toBe(
+      'margin: 0; padding-left: 34px;',
     );
-    expect(
-      applyListIndentToSectionStyle('margin: 0; padding-left: 10px;', 24),
-    ).toBe('margin: 0; padding-left: 34px;');
-    expect(applyListIndentToSectionStyle('padding: 4px 12px;', 20)).toBe(
+    expect(applyListIndentStyle('padding: 4px 12px;', 20)).toBe(
       'padding: 4px 12px; padding-left: 32px;',
     );
-    expect(applyListIndentToSectionStyle('padding-left: 1.5em;', 24)).toBe(
+    expect(applyListIndentStyle('padding-left: 1.5em;', 24)).toBe(
       'padding-left: calc(1.5em + 24px);',
     );
   });
